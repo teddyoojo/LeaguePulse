@@ -12,9 +12,10 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 
 /** Fast + cheap: tweets, comments, quick reactions. */
-export const MODEL_FAST = 'claude-haiku-4-5-20251001';
+// homelab: Claude Haiku 5.5 for everything (a tenth of Haiku 4.5's price, a twentieth of Sonnet 5's).
+export const MODEL_FAST = 'claude-haiku-5-5';
 /** Higher quality: articles, trade grades, anything reasoned. */
-export const MODEL_SMART = 'claude-sonnet-5';
+export const MODEL_SMART = 'claude-haiku-5-5';
 
 export class AINotConfiguredError extends Error {
   constructor() {
@@ -22,6 +23,19 @@ export class AINotConfiguredError extends Error {
       ? 'This league has no Anthropic API key yet. An admin can add one under Admin, AI Desk.'
       : 'ANTHROPIC_API_KEY is not set — add it to .env.local to enable AI personalities.');
     this.name = 'AINotConfiguredError';
+  }
+}
+
+/**
+ * homelab: a self-hosted copy past its monthly cap (LP_SELF_HOSTED_MONTHLY_BUDGET dollars at list
+ * prices). A subclass, so every caller that already turns a missing key into a clean 503 does the
+ * same here.
+ */
+export class AIBudgetExceededError extends AINotConfiguredError {
+  constructor() {
+    super();
+    this.message = 'The AI desk has used this month\'s budget. It resumes on the 1st.';
+    this.name = 'AIBudgetExceededError';
   }
 }
 
@@ -93,6 +107,32 @@ export async function dailyQuestionLimit(kind: 'chat' | 'ask'): Promise<number> 
  * read at most once a minute per league.
  */
 const BUDGET_MEMO = new Map<string, { at: number; over: boolean }>();
+
+/**
+ * homelab: the hosted budget above only switches models, and only on the platform's key. A
+ * self-hosted copy has no limit at all, so LP_SELF_HOSTED_MONTHLY_BUDGET (dollars at list prices,
+ * unset or 0 = no cap) stops every call once the month's counted usage reaches it. Fails closed:
+ * without storage to count in, or if the count can't be read, no call is made. Read at most once
+ * a minute.
+ */
+let SELF_CAP_MEMO: { at: number; over: boolean } | null = null;
+async function assertSelfHostedBudget(): Promise<void> {
+  if (hosted()) return;
+  const cap = Number(process.env.LP_SELF_HOSTED_MONTHLY_BUDGET || 0);
+  if (!(cap > 0)) return;
+  if (!SELF_CAP_MEMO || Date.now() - SELF_CAP_MEMO.at >= 60_000) {
+    let over = true;
+    try {
+      const { getRedis } = await import('@/lib/redisClient');
+      if (getRedis().client) {
+        const { monthUsage } = await import('./usage');
+        over = (await monthUsage()).cost >= cap;
+      }
+    } catch { over = true; }
+    SELF_CAP_MEMO = { at: Date.now(), over };
+  }
+  if (SELF_CAP_MEMO.over) throw new AIBudgetExceededError();
+}
 export async function budgetedModel(model: string): Promise<string> {
   if (model === MODEL_FAST || !hosted()) return model;
   try {
@@ -190,12 +230,14 @@ function counted(asked: string): LanguageModelMiddleware {
   return {
     specificationVersion: 'v3',
     wrapGenerate: async ({ doGenerate, params }) => {
+      await assertSelfHostedBudget();
       const used = await budgetedModel(asked);
       const result = used === asked ? await doGenerate() : await baseModel(used).doGenerate(params);
       await (await inLeague(() => record(result.usage, result.content as Part[], used)))();
       return result;
     },
     wrapStream: async ({ doStream, params }) => {
+      await assertSelfHostedBudget();
       const used = await budgetedModel(asked);
       const { stream, ...rest } = used === asked ? await doStream() : await baseModel(used).doStream(params);
       const parts: Part[] = [];

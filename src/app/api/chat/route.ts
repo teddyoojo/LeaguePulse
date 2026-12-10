@@ -242,7 +242,8 @@ export async function POST(request: Request) {
         // which Haiku rejects outright, and this SDK version gives no way to
         // pin allowed_callers. The 20250305 tool predates that mechanism and
         // works on Haiku, which is the model this endpoint wants on cost.
-        web_search: anthropic.tools.webSearch_20250305({ maxUses: 3 }),
+        // homelab: web search ($0.01 a search) only with LP_WEB_SEARCH=1.
+        ...(process.env.LP_WEB_SEARCH === '1' ? { web_search: anthropic.tools.webSearch_20250305({ maxUses: 3 }) } : {}),
       },
     });
     return result.toUIMessageStreamResponse({

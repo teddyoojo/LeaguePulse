@@ -212,7 +212,8 @@ async function generateJson<T>(opts: {
         prompt: opts.prompt,
         tools: {
           ...(await buildChatTools()),
-          web_search: anthropic.tools.webSearch_20250305({ maxUses: 1 }),
+          // homelab: web search ($0.01 a search) only with LP_WEB_SEARCH=1.
+          ...(process.env.LP_WEB_SEARCH === '1' ? { web_search: anthropic.tools.webSearch_20250305({ maxUses: 1 }) } : {}),
         },
         stopWhen: stepCountIs(2),
       });
