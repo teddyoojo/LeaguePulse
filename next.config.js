@@ -29,6 +29,9 @@ const demoHeaders = [
 const DEMO_HOST = [{ type: 'host', value: 'demo\\..*' }];
 
 const nextConfig = {
+  // homelab: a self-contained server in .next/standalone (only the traced dependencies), run with
+  // `node server.js` on a small host instead of a full node_modules.
+  output: 'standalone',
   // The dev badge, out of the side rail's corner (bottom left) and the chat button's (bottom right).
   devIndicators: { position: 'top-right' },
   // Whether this is the hosted product, for the client: Franchise HQ (and the
@@ -42,6 +45,9 @@ const nextConfig = {
     '/api/wrapped/card': ['./src/app/api/og/*.woff'],
   },
   images: {
+    // homelab: LP_IMAGES_UNOPTIMIZED=1 at build time serves images as they are, without the sharp
+    // resizing pipeline in the server process (saves memory on a small host).
+    unoptimized: process.env.LP_IMAGES_UNOPTIMIZED === '1',
     remotePatterns: [
       { protocol: 'https', hostname: 'sleepercdn.com' },
       { protocol: 'https', hostname: 'a.espncdn.com' },
