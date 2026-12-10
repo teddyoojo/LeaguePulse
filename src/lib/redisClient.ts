@@ -189,7 +189,9 @@ function resolveRedis(): RedisResolution {
   if (url) {
     try {
       const { createClient } = require('redis');
-      const c = createClient({ url });
+      // homelab: REDIS_URL=unix:/path/to.sock connects over a Unix socket (node-redis reads only host and
+      // port from a URL).
+      const c = createClient(url.startsWith('unix:') ? { socket: { path: url.slice('unix:'.length) } } : { url });
       // Without a handler node-redis throws on transient errors; the awaited
       // calls below surface real failures to the caller instead.
       c.on('error', () => {});
